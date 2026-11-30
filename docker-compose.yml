@@ -1,0 +1,36 @@
+# Byterun with MongoDB. Usage:
+#   cp .env.example .env     (then edit MONGO_PASSWORD)
+#   docker compose up --build
+# Game at http://localhost:8080
+services:
+  mongodb:
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?copy .env.example to .env and set MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  byterun:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      MONGO_HOST: mongodb
+      MONGO_DB: byterun
+      MONGO_USER: root
+      MONGO_PASSWORD: ${MONGO_PASSWORD:?copy .env.example to .env and set MONGO_PASSWORD}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+volumes:
+  mongo-data:

@@ -1,0 +1,14 @@
+node_modules
+test
+docs
+scripts
+deploy
+.github
+.git
+.gitignore
+.env
+.env.example
+docker-compose.yml
+Dockerfile
+README.md
+LICENSE

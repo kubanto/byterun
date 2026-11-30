@@ -1,0 +1,84 @@
+# The Byterun web app. The image "byterun:0.1.0" must be available to your nodes:
+# build it and load it (kind, minikube) or push it to a registry and change "image" below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: byterun
+  namespace: byterun
+  labels:
+    app: byterun
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: byterun
+  template:
+    metadata:
+      labels:
+        app: byterun
+    spec:
+      containers:
+        - name: byterun
+          image: byterun:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: MONGO_HOST
+              value: mongodb
+            - name: MONGO_DB
+              value: byterun
+            - name: MONGO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: byterun-mongo
+                  key: MONGO_INITDB_ROOT_USERNAME
+            - name: MONGO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: byterun-mongo
+                  key: MONGO_INITDB_ROOT_PASSWORD
+          startupProbe:
+            httpGet:
+              path: /api/live
+              port: http
+            periodSeconds: 3
+            failureThreshold: 20
+          livenessProbe:
+            httpGet:
+              path: /api/live
+              port: http
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: byterun
+  namespace: byterun
+  labels:
+    app: byterun
+spec:
+  type: ClusterIP
+  selector:
+    app: byterun
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

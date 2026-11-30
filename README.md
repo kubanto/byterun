@@ -1,0 +1,294 @@
+# Byterun
+
+An original maze game for the browser, and a small stateful application (Node.js and MongoDB)
+you can use to test Kubernetes backup and restore.
+
+You are a courier collecting data blocks in a maze while bugs chase you. Grab a shield to hunt the
+bugs back, use the tunnel on the side to escape, and save your score to the leaderboard. The
+leaderboard lives in MongoDB, so you can watch data disappear and come back after a restore.
+
+> **Disclaimer.** Byterun is a personal, educational project, provided "as is", without warranty of
+> any kind. The author accepts no liability for any damage, data loss, downtime or cost caused by
+> using it, by running the commands in this repository, or by following the guides in `docs/`.
+> It is not affiliated with, endorsed by or sponsored by any company or product mentioned here
+> (see [Trademarks](#trademarks-and-originality)). It is not meant for production use: read
+> [Security and limitations](#security-and-limitations) before exposing it to a network.
+
+## Contents
+
+- [Purpose](#purpose)
+- [Quick start with Docker Compose](#quick-start-with-docker-compose)
+- [Run without Docker](#run-without-docker)
+- [Build the container image](#build-the-container-image)
+- [Install on Kubernetes](#install-on-kubernetes)
+- [Configuration](#configuration)
+- [How to play](#how-to-play)
+- [Use it to test backup and restore](#use-it-to-test-backup-and-restore)
+- [API](#api)
+- [Project layout](#project-layout)
+- [Tests](#tests)
+- [Security and limitations](#security-and-limitations)
+- [Troubleshooting](#troubleshooting)
+- [Trademarks and originality](#trademarks-and-originality)
+- [License](#license)
+
+## Purpose
+
+Backup and restore demos need an application that is simple, visible and stateful. Byterun is that:
+
+- It has one stateful component, MongoDB, with its data on a single PersistentVolume.
+- The state is easy to see (a top 10 table in the browser) and easy to compare (`/api/stats` gives
+  the number of scores and the best score).
+- The web application itself is stateless and is recreated from its manifests.
+- It starts in a few seconds and uses little CPU and memory.
+- It runs on amd64 and arm64.
+
+It is also a small, finished game you can play, read and modify. The code has no framework: the
+server uses only Node.js built-ins plus the official MongoDB driver, and the browser code is plain
+JavaScript with a canvas. There are no image or audio files: graphics are drawn with the canvas API
+and sounds are generated with the Web Audio API.
+
+## Quick start with Docker Compose
+
+Requirements: Docker with the Compose plugin.
+
+```bash
+git clone https://github.com/kubanto/byterun.git
+cd byterun
+cp .env.example .env          # then edit .env and set MONGO_PASSWORD
+docker compose up --build
+```
+
+Open <http://localhost:8080>. The bottom of the leaderboard panel shows `storage: mongo` when the
+database is connected.
+
+Stop it with `Ctrl+C` and `docker compose down`. The scores are kept in the `mongo-data` volume.
+`docker compose down -v` also deletes the volume, and with it the scores.
+
+The password in `.env` is used the first time the database starts. If you change it later you must
+remove the volume (`docker compose down -v`), or the application will fail to authenticate.
+
+## Run without Docker
+
+Requirements: Node.js 20 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Open <http://localhost:8080>. Without any database settings the scores are kept in memory and are
+lost when the server stops (the panel shows `storage: memory`). This is the quickest way to play.
+
+To use a MongoDB you already have, set `MONGO_URL`, or `MONGO_HOST`, `MONGO_USER` and
+`MONGO_PASSWORD` (see [Configuration](#configuration)):
+
+```bash
+MONGO_HOST=localhost MONGO_USER=root MONGO_PASSWORD=secret npm start
+```
+
+## Build the container image
+
+```bash
+docker build -t byterun:0.1.0 .
+docker run --rm -p 8080:8080 byterun:0.1.0     # scores in memory
+```
+
+The base image `node:lts-alpine` is multi-architecture, so the same Dockerfile builds on amd64 and
+arm64 machines (including Apple Silicon). If you use containerd directly:
+`nerdctl build -t byterun:0.1.0 .`.
+
+The container runs as the unprivileged `node` user, with no write access needed on its filesystem.
+
+## Install on Kubernetes
+
+Requirements: a cluster with a default StorageClass (or edit `storageClassName` in
+`deploy/kubernetes/10-mongodb.yaml`), `kubectl`, and the image built as above.
+
+**1. Make the image available to the cluster.** Pick one:
+
+```bash
+kind load docker-image byterun:0.1.0                 # kind
+minikube image load byterun:0.1.0                    # minikube
+# any cluster: push to a registry you can reach, then edit "image:" in deploy/kubernetes/20-app.yaml
+docker tag byterun:0.1.0 REGISTRY/byterun:0.1.0 && docker push REGISTRY/byterun:0.1.0
+```
+
+On a cluster built by hand, the image has to be present on the node where the pod runs, or in a
+registry the node can pull from.
+
+**2. Create the namespace and the credentials.** The password is generated by you and is not stored
+in this repository:
+
+```bash
+kubectl apply -f deploy/kubernetes/00-namespace.yaml
+kubectl -n byterun create secret generic byterun-mongo \
+  --from-literal=MONGO_INITDB_ROOT_USERNAME=root \
+  --from-literal=MONGO_INITDB_ROOT_PASSWORD="$(openssl rand -hex 16)"
+```
+
+**3. Deploy MongoDB and wait for it:**
+
+```bash
+kubectl apply -f deploy/kubernetes/10-mongodb.yaml
+kubectl -n byterun rollout status statefulset/mongodb --timeout=300s
+```
+
+**4. Deploy the application and wait for it:**
+
+```bash
+kubectl apply -f deploy/kubernetes/20-app.yaml
+kubectl -n byterun rollout status deployment/byterun --timeout=180s
+kubectl -n byterun logs deployment/byterun --tail=5      # expect: connected to MongoDB
+```
+
+**5. Open the game:**
+
+```bash
+kubectl -n byterun port-forward svc/byterun 8080:80
+```
+
+Then browse to <http://localhost:8080>. To expose it on a node port instead, change the Service
+type in `deploy/kubernetes/20-app.yaml` to `NodePort`.
+
+**Remove everything:** `kubectl delete namespace byterun` (this deletes the data too).
+
+## Configuration
+
+All settings are environment variables.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8080` | HTTP port of the web application |
+| `MONGO_URL` | none | Full MongoDB connection string. If set, the other `MONGO_*` variables are ignored |
+| `MONGO_HOST` | none | MongoDB host. If neither `MONGO_URL` nor `MONGO_HOST` is set, scores are kept in memory |
+| `MONGO_PORT` | `27017` | MongoDB port |
+| `MONGO_USER`, `MONGO_PASSWORD` | none | Credentials (authentication database `admin`) |
+| `MONGO_DB` | `byterun` | Database name. Scores are stored in the `highscores` collection |
+
+If MongoDB is not reachable at start, the application keeps retrying every 3 seconds and reports
+itself as not ready until the database answers.
+
+## How to play
+
+| Control | Action |
+|---|---|
+| Arrow keys or `W` `A` `S` `D` | Move the courier |
+| Swipe | Move on touch screens |
+| `P` | Pause |
+| `M` | Mute |
+
+- Collect every data block to clear the level. Each block is worth 10 points.
+- The big pink diamonds are shields: 50 points, and for a few seconds the bugs turn blue and you can
+  catch them (200 points, then 400, 600, 800 for each further bug under the same shield).
+- You start with 3 lives. Touching a bug while unshielded costs one life.
+- The row in the middle is a tunnel: leave on one side and you come back on the other. The bugs can
+  use it too.
+- Each new level makes the bugs faster, gives 500 bonus points and one extra life (up to 5).
+- When the run is over you can save your score with a name of up to 16 characters.
+
+## Use it to test backup and restore
+
+The full step by step guide is in [`docs/BACKUP-RESTORE-TESTING.md`](docs/BACKUP-RESTORE-TESTING.md).
+In short:
+
+```bash
+scripts/seed-scores.sh http://localhost:8080 20     # create known data
+scripts/show-scores.sh http://localhost:8080        # note the totals
+# ... back up the byterun namespace with your tool ...
+kubectl delete namespace byterun                    # or drop the data
+# ... restore, preferably into a new namespace ...
+scripts/show-scores.sh http://localhost:8080        # compare
+```
+
+The guide covers volume snapshots, application-consistent backups, restoring into a different
+namespace and a verification checklist. It is written for any backup tool.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/live` | Liveness. Always answers 200 while the process runs, it never touches the database |
+| `GET /api/health` | Readiness. 200 when the storage answers, 503 otherwise |
+| `GET /api/scores` | Top 10 scores |
+| `POST /api/scores` | Save a score: `{ "name": "...", "score": 1234, "level": 2 }` |
+| `GET /api/stats` | Number of scores and best score |
+
+Liveness and readiness are separate on purpose: while a database is being restored the application
+is marked not ready but is not restarted.
+
+## Project layout
+
+```
+server.js               HTTP server and API (Node.js built-ins only)
+lib/store.js            Score storage: MongoDB, or in memory
+public/                 The game: index.html, game.js (drawing, input), logic.js (rules), favicon
+test/                   Automated tests for the game rules
+Dockerfile              Container image
+docker-compose.yml      Application plus MongoDB for local use
+deploy/kubernetes/      Manifests for Kubernetes
+docs/                   Backup and restore testing guide
+scripts/                Helpers to create and read test data
+```
+
+The game rules in `public/logic.js` have no browser or server code, so they run in the browser and
+in the tests.
+
+## Tests
+
+```bash
+npm test
+```
+
+The tests need no database and no network. They check the maze (every block reachable, tunnel
+rows), scoring, lives, shields, level changes and a long run of random play.
+
+## Security and limitations
+
+Byterun is a teaching tool. In particular:
+
+- **No authentication.** Anyone who can reach the web port can read and write scores. Do not expose
+  it to the internet.
+- **Scores are not verified.** They come from the browser, so anyone can post any score. This is
+  acceptable for a demo and not for a real leaderboard.
+- **Database credentials** are only as strong as what you choose. Use your own random password, as
+  shown above, and never reuse a real one. The manifests do not contain any password.
+- **Single MongoDB pod**, no replica set, no TLS between the application and the database.
+- It is not hardened or load tested.
+
+## Troubleshooting
+
+**`Cannot read package config /app/package.json: permission denied` in the container.** The files
+copied into the image were not readable by the `node` user. The Dockerfile already uses
+`COPY --chown=node:node`; if you changed it, keep that option.
+
+**The pod stays in `ImagePullBackOff` or `ErrImageNeverPull`.** The image is not available to the
+node. Load it (kind, minikube), build it on the node, or push it to a registry and edit `image:`.
+
+**The application pod is Running but not Ready.** `/api/health` answers 503 until MongoDB is
+reachable. Check `kubectl -n byterun get pods` and the MongoDB log.
+
+**`storage: memory` in the browser.** No `MONGO_HOST` or `MONGO_URL` is set, so scores are not
+persisted.
+
+**MongoDB does not start on an ARM machine.** Recent MongoDB versions require an ARM processor with
+the ARMv8.2-A instruction set or newer (check the MongoDB documentation for your version). On a
+virtual machine, check that the CPU flags are exposed to the guest.
+
+**Authentication failed after changing the password.** The password is set the first time the
+database volume is initialized. Recreate the volume, or change the password inside MongoDB.
+
+## Trademarks and originality
+
+Byterun belongs to the classic maze-chase genre but it is an independent work. The code was written
+from scratch, and there are no images, sounds, characters or maze layouts taken from other games.
+It is not affiliated with or endorsed by the owners of any existing game. If you fork or rename it,
+please avoid names and artwork that belong to someone else.
+
+Product and company names mentioned in this repository (for example Kubernetes, MongoDB, Docker,
+Kasten, Velero) are trademarks of their respective owners. They are named only to describe what the
+project works with, and their use does not imply any affiliation or endorsement.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Copyright (c) 2026 kubanto.

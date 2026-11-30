@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Byterun</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+<style>
+  :root { --bg:#120a2a; --panel:#1d1340; --ink:#f3ecff; --dim:#9d90c9; --accent:#5eead4; --warn:#ff6b81; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  main { max-width:1180px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns: minmax(0,1fr); }
+  @media (min-width:820px) { main { grid-template-columns: minmax(0,1fr) 280px; align-items:start; } }
+  h1 { margin:0 0 4px; font-size:22px; letter-spacing:.12em; color:var(--accent); }
+  .hud { display:flex; justify-content:space-between; color:var(--dim); margin-bottom:8px; }
+  .hud b { color:var(--ink); }
+  #lives { color:var(--warn); letter-spacing:.1em; }
+  .stage { position:relative; }
+  canvas { width:100%; height:auto; aspect-ratio:19/15; display:block; background:#0e0720; border:1px solid #3a2a78; border-radius:8px; touch-action:none; }
+  .overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+             background:rgba(14,7,32,.85); border-radius:8px; text-align:center; padding:16px; }
+  .overlay[hidden] { display:none; }
+  .overlay h2 { margin:0; color:var(--accent); }
+  input, button { font:inherit; padding:8px 12px; border-radius:6px; border:1px solid #4a3a8a; background:var(--panel); color:var(--ink); }
+  button { cursor:pointer; background:var(--accent); color:#06231f; border:0; font-weight:700; }
+  aside { background:var(--panel); border-radius:8px; padding:12px 16px; }
+  aside h2 { margin:0 0 8px; font-size:16px; color:var(--accent); }
+  ol { margin:0; padding-left:1.6em; }
+  li { display:flex; justify-content:space-between; gap:8px; }
+  li span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { color:var(--dim); font-size:13px; margin-top:10px; }
+  .help { color:var(--dim); font-size:13px; margin-top:10px; }
+  .bad { color:var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>BYTERUN</h1>
+    <div class="hud">
+      <span>Score <b id="score">0</b></span>
+      <span>Level <b id="level">1</b></span>
+      <span>Lives <b id="lives">3</b></span>
+    </div>
+    <div class="stage">
+      <canvas id="cv" width="532" height="420" aria-label="Byterun game board"></canvas>
+      <div class="overlay" id="ovStart">
+        <h2>Byterun</h2>
+        <p>Collect every data block. Dodge the bugs.<br>Grab a shield to hunt them.</p>
+        <button id="btnStart">Start</button>
+      </div>
+      <div class="overlay" id="ovOver" hidden>
+        <h2>Run over</h2>
+        <p>Score <b id="finalScore">0</b></p>
+        <form id="saveForm">
+          <input id="nameInput" maxlength="16" placeholder="Your name" autocomplete="off" required>
+          <button type="submit">Save score</button>
+        </form>
+        <p id="saveMsg" class="meta"></p>
+        <button id="btnAgain" type="button">Play again</button>
+      </div>
+    </div>
+    <p class="help">Arrows or WASD to move, swipe on touch screens, P pause, M mute.</p>
+  </section>
+  <aside>
+    <h2>Top 10</h2>
+    <ol id="board"><li><span>Loading...</span></li></ol>
+    <p class="meta" id="status"></p>
+  </aside>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>

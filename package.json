@@ -1,0 +1,24 @@
+{
+  "name": "byterun",
+  "version": "0.1.0",
+  "description": "Byterun: an original maze game, and a small stateful app (Node.js and MongoDB) for Kubernetes backup and restore testing",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": ["game", "kubernetes", "mongodb", "backup", "restore", "testing", "education"],
+  "author": "kubanto",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kubanto/byterun.git"
+  },
+  "dependencies": {
+    "mongodb": "^6.0.0"
+  }
+}
